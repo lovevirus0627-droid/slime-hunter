@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>슬라임 헌터: 방치형 RPG</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;600;700;900&display=swap');
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body {
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      background-color: #090d16;
+      color: #f8fafc;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      height: 100dvh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    #app-shell {
+      width: 100%;
+      max-width: 460px;
+      height: 100dvh;
+      max-height: 920px;
+      background: #0f172a;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 0 50px rgba(0, 0, 0, 0.8);
+      border-left: 1px solid rgba(255,255,255,0.06);
+      border-right: 1px solid rgba(255,255,255,0.06);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 8px rgba(245, 158, 11, 0.4); }
+      50% { box-shadow: 0 0 18px rgba(245, 158, 11, 0.85); }
+    }
+    .boss-glow {
+      animation: pulseGlow 1.5s infinite;
+    }
+  </style>
+</head>
+<body>
+  <div id="app-shell">
+    <!-- Top Resource & Stage Header -->
+    <header class="bg-slate-900/95 border-b border-slate-800 px-3 py-2 flex flex-col gap-1.5 shrink-0 z-10">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-bold" id="stage-badge">STAGE 1-1</span>
+          <span class="text-xs font-semibold text-slate-400" id="dps-display">DPS 10</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-sound" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="소리 켜기/끄기">
+            <i data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+          <button id="btn-settings" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="설정 및 저장">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 text-xs font-bold">
+        <div class="bg-slate-800/80 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center gap-1.5">
+          <span class="text-amber-400">🪙</span>
+          <span id="gold-display" class="truncate text-amber-100">0</span>
+        </div>
+        <div class="bg-slate-800/80 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center gap-1.5">
+          <span class="text-cyan-400">💎</span>
+          <span id="gem-display" class="truncate text-cyan-100">0</span>
+        </div>
+        <div class="bg-slate-800/80 border border-slate-700/60 rounded-lg px-2 py-1 flex items-center gap-1.5">
+          <span class="text-purple-400">🔮</span>
+          <span id="soul-display" class="truncate text-purple-100">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Battle Canvas Area -->
+    <section class="relative w-full h-60 sm:h-64 shrink-0 bg-slate-950 overflow-hidden border-b border-slate-800">
+      <canvas id="battle-canvas" class="w-full h-full block cursor-pointer"></canvas>
+
+      <!-- Monster HP & Stage Progress Overlay -->
+      <div class="absolute top-2 left-3 right-3 pointer-events-none flex flex-col gap-1">
+        <div class="flex items-center justify-between text-xs font-bold drop-shadow">
+          <span id="monster-name" class="text-slate-100">초록 슬라임 Lv.1</span>
+          <span id="wave-text" class="text-slate-300">1 / 10</span>
+        </div>
+        <div class="w-full h-3 bg-slate-900/90 rounded-full overflow-hidden border border-slate-700/80">
+          <div id="monster-hp-bar" class="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all duration-75" style="width: 100%;"></div>
+        </div>
+        <div class="flex justify-between items-center text-[11px] font-semibold">
+          <span id="monster-hp-text" class="text-rose-200 drop-shadow">100 / 100</span>
+          <span id="boss-timer-text" class="text-amber-300 hidden">⏱ 30.0s</span>
+        </div>
+      </div>
+
+      <!-- Boss Challenge / Auto-Advance Controls -->
+      <div class="absolute bottom-2 left-3 right-3 flex items-center justify-between pointer-events-none">
+        <div class="text-[11px] text-slate-400/90 bg-slate-900/70 px-2 py-0.5 rounded-md backdrop-blur-sm">
+          화면 터치로 직접 공격!
+        </div>
+        <button id="btn-boss-challenge" class="pointer-events-auto hidden px-3 py-1 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold boss-glow transition">
+          ⚔️ 보스 재도전
+        </button>
+      </div>
+    </section>
+
+    <!-- Active Skill Quick Bar -->
+    <section class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2 flex-1" id="skill-bar">
+        <!-- Populated by JS -->
+      </div>
+      <button id="btn-auto-skill" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border transition shrink-0">
+        자동 스킬 OFF
+      </button>
+    </section>
+
+    <!-- Main Scrollable Content Area -->
+    <main class="flex-1 overflow-y-auto custom-scroll p-3 bg-slate-900/50" id="tab-content">
+      <!-- Populated dynamically by active tab -->
+    </main>
+
+    <!-- Bottom Navigation Tabs -->
+    <nav class="bg-slate-900 border-t border-slate-800 grid grid-cols-4 shrink-0 pb-safe">
+      <button data-tab="upgrades" class="nav-btn py-2.5 flex flex-col items-center gap-0.5 text-indigo-400 font-bold border-t-2 border-indigo-400 bg-slate-800/40">
+        <i data-lucide="sword" class="w-5 h-5"></i>
+        <span class="text-[11px]">성장</span>
+      </button>
+      <button data-tab="allies" class="nav-btn py-2.5 flex flex-col items-center gap-0.5 text-slate-400 font-semibold border-t-2 border-transparent hover:text-slate-200">
+        <i data-lucide="users" class="w-5 h-5"></i>
+        <span class="text-[11px]">동료</span>
+      </button>
+      <button data-tab="quests" class="nav-btn py-2.5 flex flex-col items-center gap-0.5 text-slate-400 font-semibold border-t-2 border-transparent hover:text-slate-200 relative">
+        <i data-lucide="scroll-text" class="w-5 h-5"></i>
+        <span class="text-[11px]">퀘스트</span>
+        <span id="quest-dot" class="hidden absolute top-2 right-6 w-2 h-2 rounded-full bg-rose-500"></span>
+      </button>
+      <button data-tab="rebirth" class="nav-btn py-2.5 flex flex-col items-center gap-0.5 text-slate-400 font-semibold border-t-2 border-transparent hover:text-slate-200">
+        <i data-lucide="sparkles" class="w-5 h-5"></i>
+        <span class="text-[11px]">환생/상점</span>
+      </button>
+    </nav>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 bg-slate-800/95 border border-indigo-400/40 text-white text-xs font-bold px-4 py-2 rounded-full shadow-xl opacity-0 transition-opacity duration-200 z-50 whitespace-nowrap">
+      알림
+    </div>
+
+    <!-- Modal Overlay (Offline Reward / Settings) -->
+    <div id="modal-overlay" class="hidden absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+      <div id="modal-box" class="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-5 shadow-2xl">
+        <!-- Dynamic Modal Content -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. AUDIO ENGINE (Web Audio API Synthesized)
+    // ==========================================
+    const AudioSys = {
+      ctx: null,
+      muted: false,
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      },
+      play(type) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        if (type === 'hit') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(180, now);
+          osc.frequency.exponentialRampToValueAtTime(60, now + 0.06);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now);
+          osc.stop(now + 0.06);
+        } else if (type === 'crit') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(340, now);
+          osc.frequency.exponentialRampToValueAtTime(120, now + 0.11);
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } else if (type === 'coin') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(980, now);
+          osc.frequency.setValueAtTime(1320, now + 0.05);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.start(now);
+          osc.stop(now + 0.14);
+        } else if (type === 'levelup') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(523, now);
+          osc.frequency.setValueAtTime(659, now + 0.06);
+          osc.frequency.setValueAtTime(784, now + 0.12);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          osc.start(now);
+          osc.stop(now + 0.24);
+        } else if (type === 'skill') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(660, now + 0.18);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.start(now);
+          osc.stop(now + 0.2);
+        }
+      }
+    };
+
+    // ==========================================
+    // 2. GAME STATE & CONFIG
+    // ==========================================
+    const SAVE_KEY = 'slime_hunter_idle_v1';
+
+    const DEFAULT_STATE = () => ({
+      gold: 0,
+      gems: 20,
+      souls: 0,
+      stage: 1,
+      wave: 1,
+      maxStage: 1,
+      bossFarming: false,
+      buyMult: 1,
+      autoSkill: false,
+      upgrades: {
+        atk: 1,
+        aspd: 1,
+        crit: 1,
+        critDmg: 1,
+        goldBonus: 1
+      },
+      allies: {
+        mage: 0,
+        archer: 0,
+        paladin: 0
+      },
+      relics: {
+        sword: 0,
+        ring: 0
+      },
+      stats: {
+        kills: 0,
+        taps: 0,
+        rebirths: 0
+      },
+      questClaimed: {
+        kills: 0,
+        stage: 0,
+        taps: 0
+      },
+      lastActive: Date.now()
+    });
+
+    let state = DEFAULT_STATE();
+    let activeTab = 'upgrades';
+
+    // Runtime Battle Variables
+    let monster = {
+      name: '초록 슬라임',
+      maxHp: 50,
+      hp: 50,
+      isBoss: false,
+      color: '#22c55e',
+      hitFlash: 0,
+      scale: 1
+    };
+    let bossTimer = 30;
+    let heroAttackTimer = 0;
+    let allyTimers = { mage: 0, archer: 0, paladin: 0 };
+    let heroLunge = 0;
+
+    // Active Skills
+    const SKILLS = [
+      { id: 'fireball', name: '파이어볼', icon: '🔥', desc: '공격력 600% 화염 폭발', cd: 12, duration: 0, timer: 0, activeTimer: 0, color: 'from-orange-500 to-rose-600' },
+      { id: 'frenzy', name: '광폭화', icon: '⚡', desc: '10초간 공속 2배', cd: 25, duration: 10, timer: 0, activeTimer: 0, color: 'from-amber-400 to-orange-500' },
+      { id: 'goldrain', name: '황금비', icon: '💰', desc: '15초간 골드 2배', cd: 35, duration: 15, timer: 0, activeTimer: 0, color: 'from-emerald-400 to-teal-600' }
+    ];
+
+    const ALLY_DEFS = [
+      { id: 'mage', name: '불꽃 마법사', icon: '🧙‍♂️', baseCost: 150, costScale: 1.35, baseDps: 18, interval: 1.8, color: '#f97316', desc: '화염구로 높은 단일 피해' },
+      { id: 'archer', name: '엘프 궁수', icon: '🧝‍♀️', baseCost: 800, costScale: 1.38, baseDps: 75, interval: 0.9, color: '#10b981', desc: '빠른 속도로 연속 사격' },
+      { id: 'paladin', name: '성기사', icon: '🛡️', baseCost: 4200, costScale: 1.42, baseDps: 320, interval: 2.2, color: '#38bdf8', desc: '강력한 신성 일격' }
+    ];
+
+    const MONSTER_TYPES = [
+      { name: '초록 슬라임', color: '#22c55e' },
+      { name: '동굴 박쥐', color: '#a855f7' },
+      { name: '고블린 척후병', color: '#84cc16' },
+      { name: '스켈레톤 병사', color: '#cbd5e1' },
+      { name: '오크 전사', color: '#ef4444' }
+    ];
+
+    const BOSS_TYPES = [
+      { name: '킹 슬라임', color: '#16a34a' },
+      { name: '블러드 뱀파이어', color: '#be123c' },
+      { name: '고블린 로드', color: '#65a30d' },
+      { name: '리치 마법사', color: '#7e22ce' },
+      { name: '레드 드래곤', color: '#dc2626' }
+    ];
+
+    // Visual Effects Arrays
+    const floatingTexts = [];
+    const particles = [];
+    const projectiles = [];
+
+    // ==========================================
+    // 3. FORMULAS & HELPERS
+    // ==========================================
+    function fmt(n) {
+      if (!isFinite(n) || isNaN(n)) return '0';
+      if (n < 1000) return Math.floor(n).toString();
+      const units = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc'];
+      const idx = Math.min(units.length - 1, Math.floor(Math.log10(n) / 3));
+      const val = n / Math.pow(1000, idx);
+      return val.toFixed(val < 10 ? 2 : val < 100 ? 1 : 0) + units[idx];
+    }
+
+    function getSoulMult() {
+      return 1 + state.souls * 0.2;
+    }
+
+    function getAtk() {
+      const base = 10 + (state.upgrades.atk - 1) * 6 * Math.pow(1.06, Math.min(state.upgrades.atk, 80));
+      const relicMult = 1 + state.relics.sword * 0.25;
+      return base * getSoulMult() * relicMult;
+    }
+
+    function getAspd() {
+      const base = 1.0 + (state.upgrades.aspd - 1) * 0.12;
+      const frenzyMult = SKILLS[1].activeTimer > 0 ? 2 : 1;
+      return Math.min(8, base * frenzyMult);
+    }
+
+    function getCritChance() {
+      return Math.min(0.85, 0.05 + (state.upgrades.crit - 1) * 0.025);
+    }
+
+    function getCritDmg() {
+      return 1.8 + (state.upgrades.critDmg - 1) * 0.25;
+    }
+
+    function getGoldMult() {
+      const upg = 1 + (state.upgrades.goldBonus - 1) * 0.15;
+      const relic = 1 + state.relics.ring * 0.25;
+      const rain = SKILLS[2].activeTimer > 0 ? 2 : 1;
+      return upg * relic * getSoulMult() * rain;
+    }
+
+    function getAllyDps(def) {
+      const lv = state.allies[def.id] || 0;
+      if (lv === 0) return 0;
+      return def.baseDps * lv * Math.pow(1.08, Math.min(lv, 50)) * getSoulMult() * (1 + state.relics.sword * 0.25);
+    }
+
+    function getTotalDps() {
+      const critFactor = 1 + getCritChance() * (getCritDmg() - 1);
+      let dps = getAtk() * getAspd() * critFactor;
+      ALLY_DEFS.forEach(d => { dps += getAllyDps(d); });
+      return dps;
+    }
+
+    function getUpgradeCost(key, count = 1) {
+      const lv = state.upgrades[key];
+      const baseMap = { atk: 12, aspd: 25, crit: 35, critDmg: 30, goldBonus: 20 };
+      const scaleMap = { atk: 1.16, aspd: 1.24, crit: 1.28, critDmg: 1.22, goldBonus: 1.20 };
+      const base = baseMap[key];
+      const scale = scaleMap[key];
+      let total = 0;
+      for (let i = 0; i < count; i++) {
+        total += Math.floor(base * Math.pow(scale, lv + i - 1));
+      }
+      return total;
+    }
+
+    function getMaxBuyCount(key) {
+      const maxCap = key === 'crit' ? 33 - state.upgrades.crit : key === 'aspd' ? 40 - state.upgrades.aspd : 999;
+      if (maxCap <= 0) return 0;
+      let count = 0;
+      let spent = 0;
+      const baseMap = { atk: 12, aspd: 25, crit: 35, critDmg: 30, goldBonus: 20 };
+      const scaleMap = { atk: 1.16, aspd: 1.24, crit: 1.28, critDmg: 1.22, goldBonus: 1.20 };
+      const base = baseMap[key];
+      const scale = scaleMap[key];
+      while (count < maxCap && count < 100) {
+        const next = Math.floor(base * Math.pow(scale, state.upgrades[key] + count - 1));
+        if (spent + next > state.gold) break;
+        spent += next;
+        count++;
+      }
+      return count;
+    }
+
+    function getAllyCost(def) {
+      const lv = state.allies[def.id] || 0;
+      return Math.floor(def.baseCost * Math.pow(def.costScale, lv));
+    }
+
+    function getRebirthSouls() {
+      if (state.stage < 5) return 0;
+      return Math.floor(Math.pow(state.stage - 3, 1.35) * 1.5);
+    }
+
+    // ==========================================
+    // 4. MONSTER & WAVE SYSTEM
+    // ==========================================
+    function spawnMonster() {
+      const isBoss = state.wave === 10 && !state.bossFarming;
+      const stageFactor = Math.pow(1.42, state.stage - 1);
+      const baseHp = 45 * stageFactor;
+      const hp = isBoss ? Math.floor(baseHp * 5.5) : Math.floor(baseHp);
+      const list = isBoss ? BOSS_TYPES : MONSTER_TYPES;
+      const pick = list[(state.stage - 1) % list.length];
+
+      monster = {
+        name: (isBoss ? '👑 [BOSS] ' : '') + pick.name + ` Lv.${state.stage}`,
+        maxHp: hp,
+        hp: hp,
+        isBoss: isBoss,
+        color: pick.color,
+        hitFlash: 0,
+        scale: isBoss ? 1.45 : 1
+      };
+      if (isBoss) {
+        bossTimer = 30;
+      }
+      updateBattleUI();
+    }
+
+    function damageMonster(dmg, isCrit, sourceColor = '#ffffff') {
+      if (monster.hp <= 0) return;
+      monster.hp = Math.max(0, monster.hp - dmg);
+      monster.hitFlash = 0.12;
+
+      const cw = canvas.width / (window.devicePixelRatio || 1);
+      const ch = canvas.height / (window.devicePixelRatio || 1);
+      const mx = cw * 0.72 + (Math.random() * 26 - 13);
+      const my = ch * 0.50 + (Math.random() * 20 - 10);
+
+      floatingTexts.push({
+        x: mx,
+        y: my,
+        vy: -55,
+        text: (isCrit ? '⚡' : '') + fmt(dmg),
+        color: isCrit ? '#fbbf24' : sourceColor,
+        size: isCrit ? 18 : 14,
+        life: 0.75
+      });
+
+      for (let i = 0; i < (isCrit ? 8 : 4); i++) {
+        particles.push({
+          x: cw * 0.72,
+          y: ch * 0.58,
+          vx: (Math.random() - 0.5) * 180,
+          vy: (Math.random() - 0.8) * 160,
+          color: isCrit ? '#fbbf24' : monster.color,
+          size: Math.random() * 3.5 + 2,
+          life: 0.45
+        });
+      }
+
+      AudioSys.play(isCrit ? 'crit' : 'hit');
+
+      if (monster.hp <= 0) {
+        onMonsterKilled();
+      }
+      updateBattleUI();
+    }
+
+    function onMonsterKilled() {
+      const stageFactor = Math.pow(1.36, state.stage - 1);
+      const baseGold = (monster.isBoss ? 55 : 12) * stageFactor;
+      const earned = Math.max(1, Math.floor(baseGold * getGoldMult()));
+      state.gold += earned;
+      state.stats.kills += 1;
+
+      if (monster.isBoss) {
+        state.gems += 5;
+        showToast(`보스 처치! +5 💎 & +${fmt(earned)} 골드`);
+        AudioSys.play('levelup');
+      } else {
+        AudioSys.play('coin');
+      }
+
+      if (!state.bossFarming) {
+        if (state.wave < 10) {
+          state.wave += 1;
+        } else {
+          state.stage += 1;
+          state.wave = 1;
+          if (state.stage > state.maxStage) state.maxStage = state.stage;
+        }
+      }
+
+      spawnMonster();
+      renderTopBar();
+      if (activeTab === 'quests') renderTabContent();
+    }
+
+    // ==========================================
+    // 5. CANVAS RENDERING & GAME LOOP
+    // ==========================================
+    const canvas = document.getElementById('battle-canvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    let lastTime = performance.now();
+    let elapsed = 0;
+
+    function gameLoop(now) {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      elapsed += dt;
+
+      // Update Skills
+      SKILLS.forEach((sk, idx) => {
+        if (sk.timer > 0) sk.timer = Math.max(0, sk.timer - dt);
+        if (sk.activeTimer > 0) sk.activeTimer = Math.max(0, sk.activeTimer - dt);
+        if (state.autoSkill && sk.timer <= 0) {
+          activateSkill(idx, true);
+        }
+      });
+
+      // Hero Auto Attack
+      heroAttackTimer += dt;
+      const interval = 1 / getAspd();
+      if (heroAttackTimer >= interval) {
+        heroAttackTimer -= interval;
+        heroLunge = 1;
+        const isCrit = Math.random() < getCritChance();
+        const dmg = getAtk() * (isCrit ? getCritDmg() : 1);
+        damageMonster(dmg, isCrit, '#f8fafc');
+      }
+
+      // Allies Auto Attack
+      ALLY_DEFS.forEach(def => {
+        const dps = getAllyDps(def);
+        if (dps > 0) {
+          allyTimers[def.id] += dt;
+          if (allyTimers[def.id] >= def.interval) {
+            allyTimers[def.id] -= def.interval;
+            const cw = canvas.width / (window.devicePixelRatio || 1);
+            const ch = canvas.height / (window.devicePixelRatio || 1);
+            projectiles.push({
+              x: cw * 0.16,
+              y: ch * 0.45 + (def.id === 'archer' ? -15 : def.id === 'paladin' ? 15 : 0),
+              tx: cw * 0.72,
+              ty: ch * 0.58,
+              progress: 0,
+              color: def.color,
+              dmg: dps * def.interval
+            });
+          }
+        }
+      });
+
+      // Projectiles update
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.progress += dt * 4.5;
+        if (p.progress >= 1) {
+          damageMonster(p.dmg, false, p.color);
+          projectiles.splice(i, 1);
+        }
+      }
+
+      // Boss Timer
+      if (monster.isBoss && !state.bossFarming) {
+        bossTimer -= dt;
+        const timerEl = document.getElementById('boss-timer-text');
+        timerEl.classList.remove('hidden');
+        timerEl.textContent = `⏱ ${Math.max(0, bossTimer).toFixed(1)}s`;
+        if (bossTimer <= 0) {
+          state.bossFarming = true;
+          state.wave = 9;
+          showToast('보스 시간 초과! 일반 사냥으로 전환됩니다.');
+          spawnMonster();
+        }
+      } else {
+        document.getElementById('boss-timer-text').classList.add('hidden');
+      }
+
+      // Decay Animations
+      if (heroLunge > 0) heroLunge = Math.max(0, heroLunge - dt * 6);
+      if (monster.hitFlash > 0) monster.hitFlash = Math.max(0, monster.hitFlash - dt);
+
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vy += 380 * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      drawBattleScene();
+      updateSkillBarUI();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function drawBattleScene() {
+      const w = canvas.width / (window.devicePixelRatio || 1);
+      const h = canvas.height / (window.devicePixelRatio || 1);
+      ctx.clearRect(0, 0, w, h);
+
+      // Sky & Dungeon Floor Gradient
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#0f172a');
+      grad.addColorStop(0.68, '#1e1b4b');
+      grad.addColorStop(1, '#090d16');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Ground line
+      const groundY = h * 0.72;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, groundY, w, h - groundY);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY);
+      ctx.lineTo(w, groundY);
+      ctx.stroke();
+
+      // Subtle background stars
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      for (let i = 0; i < 12; i++) {
+        const sx = ((i * 73 + elapsed * 4) % w);
+        const sy = 25 + (i * 29) % (groundY - 50);
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+
+      // Draw Allies (small floating orbs/sprites behind hero)
+      ALLY_DEFS.forEach((def, idx) => {
+        if ((state.allies[def.id] || 0) > 0) {
+          const ax = w * 0.12 + idx * 14;
+          const ay = groundY - 48 - idx * 16 + Math.sin(elapsed * 4 + idx) * 4;
+          ctx.fillStyle = def.color;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      });
+
+      // Draw Hero
+      const hx = w * 0.28 + heroLunge * 24;
+      const hy = groundY - 22 + Math.sin(elapsed * 5) * 2;
+      ctx.save();
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(hx, groundY + 4, 20, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Body
+      ctx.fillStyle = SKILLS[1].activeTimer > 0 ? '#f59e0b' : '#3b82f6';
+      ctx.beginPath();
+      ctx.roundRect(hx - 16, hy - 20, 32, 36, 8);
+      ctx.fill();
+      // Helmet visor
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(hx - 6, hy - 14, 18, 8);
+      // Sword
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      const swordAngle = heroLunge > 0.2 ? 0.6 : -0.4;
+      ctx.moveTo(hx + 12, hy);
+      ctx.lineTo(hx + 12 + Math.cos(swordAngle) * 26, hy + Math.sin(swordAngle) * 26);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw Monster
+      const mx = w * 0.72 + (monster.hitFlash > 0 ? 5 : 0);
+      const my = groundY;
+      const r = 24 * monster.scale;
+      const squish = Math.sin(elapsed * 6) * 2.5;
+
+      ctx.save();
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(mx, groundY + 4, r * 0.9, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Slime/Monster Blob
+      ctx.fillStyle = monster.hitFlash > 0 ? '#ffffff' : monster.color;
+      ctx.beginPath();
+      ctx.ellipse(mx, my - r * 0.65 + squish * 0.3, r + squish * 0.5, r * 0.75 - squish * 0.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Boss Crown
+      if (monster.isBoss) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(mx - 12, my - r * 1.35);
+        ctx.lineTo(mx - 6, my - r * 1.65);
+        ctx.lineTo(mx, my - r * 1.42);
+        ctx.lineTo(mx + 6, my - r * 1.65);
+        ctx.lineTo(mx + 12, my - r * 1.35);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Eyes
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(mx - r * 0.32, my - r * 0.75, 3.5, 0, Math.PI * 2);
+      ctx.arc(mx + r * 0.12, my - r * 0.75, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Projectiles
+      projectiles.forEach(p => {
+        const px = p.x + (p.tx - p.x) * p.progress;
+        const py = p.y + (p.ty - p.y) * p.progress - Math.sin(p.progress * Math.PI) * 24;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Particles
+      particles.forEach(pt => {
+        ctx.globalAlpha = Math.max(0, pt.life * 2);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
+      });
+      ctx.globalAlpha = 1;
+
+      // Floating Damage Numbers
+      floatingTexts.forEach(ft => {
+        ctx.globalAlpha = Math.min(1, ft.life * 1.6);
+        ctx.font = `800 ${ft.size}px Inter, sans-serif`;
+        ctx.fillStyle = ft.color;
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillText(ft.text, ft.x, ft.y);
+      });
+      ctx.globalAlpha = 1;
+    }
+
+    // Tap to Attack on Canvas
+    canvas.addEventListener('pointerdown', () => {
+      AudioSys.init();
+      heroLunge = 1;
+      state.stats.taps += 1;
+      const isCrit = Math.random() < getCritChance();
+      const dmg = getAtk() * 1.25 * (isCrit ? getCritDmg() : 1);
+      damageMonster(dmg, isCrit, '#38bdf8');
+    });
+
+    // ==========================================
+    // 6. UI RENDERING
+    // ==========================================
+    function renderTopBar() {
+      document.getElementById('stage-badge').textContent = `STAGE ${state.stage}-${state.wave}`;
+      document.getElementById('dps-display').textContent = `DPS ${fmt(getTotalDps())}`;
+      document.getElementById('gold-display').textContent = fmt(state.gold);
+      document.getElementById('gem-display').textContent = fmt(state.gems);
+      document.getElementById('soul-display').textContent = fmt(state.souls);
+
+      const bossBtn = document.getElementById('btn-boss-challenge');
+      if (state.bossFarming) {
+        bossBtn.classList.remove('hidden');
+      } else {
+        bossBtn.classList.add('hidden');
+      }
+      updateQuestBadge();
+    }
+
+    function updateBattleUI() {
+      document.getElementById('monster-name').textContent = monster.name;
+      document.getElementById('wave-text').textContent = state.bossFarming ? '반복 사냥' : `${state.wave} / 10`;
+      const pct = Math.max(0, Math.min(100, (monster.hp / monster.maxHp) * 100));
+      document.getElementById('monster-hp-bar').style.width = pct + '%';
+      document.getElementById('monster-hp-text').textContent = `${fmt(monster.hp)} / ${fmt(monster.maxHp)}`;
+    }
+
+    function renderSkillBar() {
+      const bar = document.getElementById('skill-bar');
+      bar.innerHTML = SKILLS.map((sk, i) => `
+        <button data-skill="${i}" class="skill-btn relative flex-1 h-11 rounded-xl bg-gradient-to-br ${sk.color} p-1.5 flex items-center justify-center gap-1.5 shadow border border-white/15 overflow-hidden active:scale-95 transition">
+          <span class="text-base z-10">${sk.icon}</span>
+          <span class="text-[11px] font-extrabold text-white z-10 leading-tight">${sk.name}</span>
+          <div id="skill-cd-${i}" class="absolute inset-0 bg-slate-950/75 flex items-center justify-center text-xs font-extrabold text-white hidden z-20"></div>
+        </button>
+      `).join('');
+
+      bar.querySelectorAll('.skill-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          AudioSys.init();
+          activateSkill(Number(btn.dataset.skill), false);
+        });
+      });
+
+      const autoBtn = document.getElementById('btn-auto-skill');
+      if (state.autoSkill) {
+        autoBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-bold border border-emerald-400/50 bg-emerald-500/20 text-emerald-300 transition shrink-0';
+        autoBtn.textContent = '자동 스킬 ON';
+      } else {
+        autoBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-700 bg-slate-800 text-slate-400 transition shrink-0';
+        autoBtn.textContent = '자동 스킬 OFF';
+      }
+    }
+
+    function updateSkillBarUI() {
+      SKILLS.forEach((sk, i) => {
+        const el = document.getElementById(`skill-cd-${i}`);
+        if (!el) return;
+        if (sk.timer > 0) {
+          el.classList.remove('hidden');
+          el.textContent = sk.activeTimer > 0 ? `활성 ${Math.ceil(sk.activeTimer)}s` : `${Math.ceil(sk.timer)}s`;
+        } else {
+          el.classList.add('hidden');
+        }
+      });
+    }
+
+    function activateSkill(idx, silent) {
+      const sk = SKILLS[idx];
+      if (sk.timer > 0) return;
+      sk.timer = sk.cd;
+      if (sk.duration > 0) sk.activeTimer = sk.duration;
+      if (sk.id === 'fireball') {
+        damageMonster(getAtk() * 6, true, '#f97316');
+      }
+      if (!silent) {
+        AudioSys.play('skill');
+        showToast(`${sk.icon} ${sk.name} 발동!`);
+      }
+    }
+
+    function renderTabContent() {
+      const container = document.getElementById('tab-content');
+      if (activeTab === 'upgrades') {
+        const items = [
+          { key: 'atk', name: '공격력 강화', icon: '⚔️', stat: `현재 ${fmt(getAtk())}`, max: 999 },
+          { key: 'aspd', name: '공격 속도', icon: '💨', stat: `초당 ${getAspd().toFixed(2)}회`, max: 40 },
+          { key: 'crit', name: '치명타 확률', icon: '🎯', stat: `${(getCritChance() * 100).toFixed(1)}%`, max: 33 },
+          { key: 'critDmg', name: '치명타 피해', icon: '💥', stat: `${(getCritDmg() * 100).toFixed(0)}%`, max: 999 },
+          { key: 'goldBonus', name: '골드 획득량', icon: '🪙', stat: `${(getGoldMult() * 100).toFixed(0)}%`, max: 999 }
+        ];
+
+        container.innerHTML = `
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider">영웅 능력치</h2>
+            <div class="flex gap-1 bg-slate-800 p-0.5 rounded-lg border border-slate-700">
+              ${[1, 10, 'max'].map(m => `
+                <button data-mult="${m}" class="mult-btn px-2.5 py-0.5 rounded-md text-xs font-bold transition ${state.buyMult === m ? 'bg-indigo-500 text-white' : 'text-slate-400 hover:text-white'}">
+                  ${m === 'max' ? 'MAX' : 'x' + m}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="flex flex-col gap-2">
+            ${items.map(it => {
+              const lv = state.upgrades[it.key];
+              const isMax = lv >= it.max;
+              let count = state.buyMult === 'max' ? Math.max(1, getMaxBuyCount(it.key)) : Math.min(state.buyMult, it.max - lv);
+              if (isMax) count = 0;
+              const cost = isMax ? 0 : getUpgradeCost(it.key, count);
+              const canAfford = !isMax && state.gold >= cost && count > 0;
+              return `
+                <div class="bg-slate-800/75 border border-slate-700/70 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-10 h-10 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-xl shrink-0">${it.icon}</div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-sm font-bold text-slate-100 truncate">${it.name}</span>
+                        <span class="text-[11px] font-bold text-indigo-300 bg-indigo-500/15 px-1.5 py-0.2 rounded">Lv.${lv}</span>
+                      </div>
+                      <div class="text-xs text-slate-400 font-medium">${it.stat}</div>
+                    </div>
+                  </div>
+                  <button data-upg="${it.key}" ${!canAfford ? 'disabled' : ''} class="upg-btn px-3 py-2 rounded-xl text-xs font-extrabold min-w-[92px] transition ${isMax ? 'bg-slate-700 text-slate-400' : canAfford ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-700/60 text-slate-500 cursor-not-allowed'}">
+                    ${isMax ? 'MAX' : `🪙 ${fmt(cost)}${count > 1 ? ` (+${count})` : ''}`}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+
+        container.querySelectorAll('.mult-btn').forEach(b => {
+          b.addEventListener('click', () => {
+            state.buyMult = b.dataset.mult === 'max' ? 'max' : Number(b.dataset.mult);
+            renderTabContent();
+          });
+        });
+        container.querySelectorAll('.upg-btn').forEach(b => {
+          b.addEventListener('click', () => {
+            AudioSys.init();
+            buyUpgrade(b.dataset.upg);
+          });
+        });
+      } else if (activeTab === 'allies') {
+        container.innerHTML = `
+          <h2 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2.5">자동 공격 동료</h2>
+          <div class="flex flex-col gap-2">
+            ${ALLY_DEFS.map(def => {
+              const lv = state.allies[def.id] || 0;
+              const cost = getAllyCost(def);
+              const canAfford = state.gold >= cost;
+              const dps = getAllyDps(def);
+              return `
+                <div class="bg-slate-800/75 border border-slate-700/70 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-11 h-11 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-2xl shrink-0">${def.icon}</div>
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-sm font-bold text-slate-100">${def.name}</span>
+                        <span class="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 px-1.5 rounded">Lv.${lv}</span>
+                      </div>
+                      <div class="text-[11px] text-slate-400">${def.desc}</div>
+                      <div class="text-xs font-bold text-amber-300 mt-0.5">DPS: ${fmt(dps)}</div>
+                    </div>
+                  </div>
+                  <button data-ally="${def.id}" ${!canAfford ? 'disabled' : ''} class="ally-btn px-3 py-2 rounded-xl text-xs font-extrabold min-w-[88px] transition ${canAfford ? 'bg-indigo-500 hover:bg-indigo-400 text-white active:scale-95' : 'bg-slate-700/60 text-slate-500 cursor-not-allowed'}">
+                    ${lv === 0 ? '영입' : '강화'}<br/>🪙 ${fmt(cost)}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+        container.querySelectorAll('.ally-btn').forEach(b => {
+          b.addEventListener('click', () => {
+            AudioSys.init();
+            const def = ALLY_DEFS.find(d => d.id === b.dataset.ally);
+            const cost = getAllyCost(def);
+            if (state.gold >= cost) {
+              state.gold -= cost;
+              state.allies[def.id] += 1;
+              AudioSys.play('levelup');
+              renderTopBar();
+              renderTabContent();
+            }
+          });
+        });
+      } else if (activeTab === 'quests') {
+        const quests = getQuestsList();
+        container.innerHTML = `
+          <h2 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2.5">반복 임무 (보석 💎 획득)</h2>
+          <div class="flex flex-col gap-2">
+            ${quests.map(q => {
+              const ready = q.curr >= q.target;
+              const pct = Math.min(100, (q.curr / q.target) * 100);
+              return `
+                <div class="bg-slate-800/75 border border-slate-700/70 rounded-xl p-3 flex items-center justify-between gap-3">
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-bold text-slate-100">${q.title}</div>
+                    <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden mt-1.5 border border-slate-700">
+                      <div class="h-full bg-cyan-400 transition-all" style="width: ${pct}%"></div>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1 font-semibold">${fmt(q.curr)} / ${fmt(q.target)}</div>
+                  </div>
+                  <button data-quest="${q.id}" ${!ready ? 'disabled' : ''} class="quest-btn px-3 py-2 rounded-xl text-xs font-extrabold shrink-0 transition ${ready ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 active:scale-95' : 'bg-slate-700/60 text-slate-500 cursor-not-allowed'}">
+                    보상<br/>💎 +${q.reward}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+        container.querySelectorAll('.quest-btn').forEach(b => {
+          b.addEventListener('click', () => {
+            AudioSys.init();
+            claimQuest(b.dataset.quest);
+          });
+        });
+      } else if (activeTab === 'rebirth') {
+        const gainSouls = getRebirthSouls();
+        const canRebirth = state.stage >= 5 && gainSouls > 0;
+        const swordCost = 10 + state.relics.sword * 10;
+        const ringCost = 10 + state.relics.ring * 10;
+
+        container.innerHTML = `
+          <div class="bg-gradient-to-br from-purple-900/50 to-slate-800 border border-purple-500/30 rounded-2xl p-3.5 mb-3">
+            <div class="flex items-center justify-between mb-1.5">
+              <h3 class="text-sm font-extrabold text-purple-200 flex items-center gap-1.5">🔮 환생 (영혼 각성)</h3>
+              <span class="text-xs font-bold text-purple-300">보너스: +${state.souls * 20}%</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed mb-3">
+              스테이지 5 이상부터 환생할 수 있습니다. 골드/스테이지/동료가 초기화되지만 영혼 1개당 <b>공격력과 골드 획득량이 +20%</b> 영구 증가합니다.
+            </p>
+            <button id="btn-rebirth" ${!canRebirth ? 'disabled' : ''} class="w-full py-2.5 rounded-xl text-xs font-extrabold transition ${canRebirth ? 'bg-purple-500 hover:bg-purple-400 text-white shadow-lg active:scale-95' : 'bg-slate-700 text-slate-400 cursor-not-allowed'}">
+              ${canRebirth ? `환생하기 (+${fmt(gainSouls)} 🔮 획득)` : '스테이지 5 도달 시 환생 가능'}
+            </button>
+          </div>
+
+          <h2 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider mb-2">보석 유물 상점</h2>
+          <div class="flex flex-col gap-2">
+            <div class="bg-slate-800/75 border border-slate-700/70 rounded-xl p-2.5 flex items-center justify-between">
+              <div>
+                <div class="text-sm font-bold text-slate-100">🗡️ 고대의 검 (Lv.${state.relics.sword})</div>
+                <div class="text-xs text-slate-400">영구 공격력 +25% (현재 +${state.relics.sword * 25}%)</div>
+              </div>
+              <button data-relic="sword" ${state.gems < swordCost ? 'disabled' : ''} class="relic-btn px-3 py-2 rounded-xl text-xs font-extrabold ${state.gems >= swordCost ? 'bg-cyan-400 text-slate-950' : 'bg-slate-700 text-slate-500'}">
+                💎 ${swordCost}
+              </button>
+            </div>
+            <div class="bg-slate-800/75 border border-slate-700/70 rounded-xl p-2.5 flex items-center justify-between">
+              <div>
+                <div class="text-sm font-bold text-slate-100">💍 황금 반지 (Lv.${state.relics.ring})</div>
+                <div class="text-xs text-slate-400">영구 골드 +25% (현재 +${state.relics.ring * 25}%)</div>
+              </div>
+              <button data-relic="ring" ${state.gems < ringCost ? 'disabled' : ''} class="relic-btn px-3 py-2 rounded-xl text-xs font-extrabold ${state.gems >= ringCost ? 'bg-cyan-400 text-slate-950' : 'bg-slate-700 text-slate-500'}">
+                💎 ${ringCost}
+              </button>
+            </div>
+          </div>
+        `;
+
+        const rbBtn = document.getElementById('btn-rebirth');
+        if (rbBtn) {
+          rbBtn.addEventListener('click', () => {
+            AudioSys.init();
+            doRebirth();
+          });
+        }
+        container.querySelectorAll('.relic-btn').forEach(b => {
+          b.addEventListener('click', () => {
+            AudioSys.init();
+            const key = b.dataset.relic;
+            const cost = 10 + state.relics[key] * 10;
+            if (state.gems >= cost) {
+              state.gems -= cost;
+              state.relics[key] += 1;
+              AudioSys.play('levelup');
+              renderTopBar();
+              renderTabContent();
+            }
+          });
+        });
+      }
+    }
+
+    function buyUpgrade(key) {
+      const maxMap = { atk: 999, aspd: 40, crit: 33, critDmg: 999, goldBonus: 999 };
+      const maxLv = maxMap[key];
+      const lv = state.upgrades[key];
+      if (lv >= maxLv) return;
+
+      let count = state.buyMult === 'max' ? getMaxBuyCount(key) : Math.min(state.buyMult, maxLv - lv);
+      if (count <= 0) return;
+
+      const cost = getUpgradeCost(key, count);
+      if (state.gold >= cost) {
+        state.gold -= cost;
+        state.upgrades[key] += count;
+        AudioSys.play('levelup');
+        renderTopBar();
+        renderTabContent();
+      }
+    }
+
+    function getQuestsList() {
+      const kTier = state.questClaimed.kills;
+      const sTier = state.questClaimed.stage;
+      const tTier = state.questClaimed.taps;
+      return [
+        { id: 'kills', title: '몬스터 처치', curr: state.stats.kills, target: 15 + kTier * 25, reward: 10 + kTier * 5 },
+        { id: 'stage', title: '최고 스테이지 도달', curr: state.maxStage, target: 3 + sTier * 3, reward: 15 + sTier * 10 },
+        { id: 'taps', title: '화면 터치 공격', curr: state.stats.taps, target: 25 + tTier * 40, reward: 8 + tTier * 4 }
+      ];
+    }
+
+    function updateQuestBadge() {
+      const hasReady = getQuestsList().some(q => q.curr >= q.target);
+      const dot = document.getElementById('quest-dot');
+      if (hasReady) dot.classList.remove('hidden');
+      else dot.classList.add('hidden');
+    }
+
+    function claimQuest(id) {
+      const q = getQuestsList().find(x => x.id === id);
+      if (!q || q.curr < q.target) return;
+      state.questClaimed[id] += 1;
+      state.gems += q.reward;
+      AudioSys.play('levelup');
+      showToast(`임무 완료! 💎 +${q.reward}`);
+      renderTopBar();
+      renderTabContent();
+    }
+
+    function doRebirth() {
+      const gain = getRebirthSouls();
+      if (gain <= 0) return;
+      state.souls += gain;
+      state.stats.rebirths += 1;
+      state.gold = 0;
+      state.stage = 1;
+      state.wave = 1;
+      state.bossFarming = false;
+      state.upgrades = { atk: 1, aspd: 1, crit: 1, critDmg: 1, goldBonus: 1 };
+      state.allies = { mage: 0, archer: 0, paladin: 0 };
+      AudioSys.play('levelup');
+      showToast(`환생 성공! 영혼 +${fmt(gain)} 🔮`);
+      spawnMonster();
+      renderTopBar();
+      renderTabContent();
+      saveGame();
+    }
+
+    // ==========================================
+    // 7. MODALS, TOAST, SAVE/LOAD & OFFLINE
+    // ==========================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('opacity-0'), 2200);
+    }
+
+    function showModal(html) {
+      document.getElementById('modal-box').innerHTML = html;
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    function saveGame() {
+      try {
+        state.lastActive = Date.now();
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function loadGame() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = {
+            ...DEFAULT_STATE(),
+            ...parsed,
+            upgrades: { ...DEFAULT_STATE().upgrades, ...(parsed.upgrades || {}) },
+            allies: { ...DEFAULT_STATE().allies, ...(parsed.allies || {}) },
+            relics: { ...DEFAULT_STATE().relics, ...(parsed.relics || {}) },
+            stats: { ...DEFAULT_STATE().stats, ...(parsed.stats || {}) },
+            questClaimed: { ...DEFAULT_STATE().questClaimed, ...(parsed.questClaimed || {}) }
+          };
+
+          const offlineSec = Math.min(28800, Math.floor((Date.now() - (state.lastActive || Date.now())) / 1000));
+          if (offlineSec >= 15) {
+            const stageGoldPerSec = Math.pow(1.36, state.stage - 1) * 4 * getGoldMult();
+            const reward = Math.max(10, Math.floor(offlineSec * stageGoldPerSec));
+            state.gold += reward;
+            showModal(`
+              <div class="text-center">
+                <div class="text-3xl mb-2">🌙</div>
+                <h3 class="text-base font-extrabold text-white mb-1">오프라인 방치 보상</h3>
+                <p class="text-xs text-slate-400 mb-3">${Math.floor(offlineSec / 60)}분 ${offlineSec % 60}초 동안 영웅이 사냥했습니다!</p>
+                <div class="bg-slate-800 border border-amber-500/30 rounded-xl py-3 mb-4 text-lg font-extrabold text-amber-300">
+                  🪙 +${fmt(reward)} 골드
+                </div>
+                <button id="modal-close-btn" class="w-full py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold">보상 받기</button>
+              </div>
+            `);
+            document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+          }
+        }
+      } catch (e) {}
+    }
+
+    // Event Listeners for Shell Controls
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll('.nav-btn').forEach(b => {
+          const active = b.dataset.tab === activeTab;
+          b.className = `nav-btn py-2.5 flex flex-col items-center gap-0.5 relative border-t-2 transition ${active ? 'text-indigo-400 font-bold border-indigo-400 bg-slate-800/40' : 'text-slate-400 font-semibold border-transparent hover:text-slate-200'}`;
+        });
+        renderTabContent();
+      });
+    });
+
+    document.getElementById('btn-auto-skill').addEventListener('click', () => {
+      AudioSys.init();
+      state.autoSkill = !state.autoSkill;
+      renderSkillBar();
+    });
+
+    document.getElementById('btn-boss-challenge').addEventListener('click', () => {
+      AudioSys.init();
+      state.bossFarming = false;
+      state.wave = 10;
+      spawnMonster();
+      renderTopBar();
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      AudioSys.init();
+      AudioSys.muted = !AudioSys.muted;
+      document.getElementById('btn-sound').innerHTML = AudioSys.muted
+        ? '<i data-lucide="volume-x" class="w-4 h-4 text-rose-400"></i>'
+        : '<i data-lucide="volume-2" class="w-4 h-4"></i>';
+      if (window.lucide) lucide.createIcons();
+    });
+
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      showModal(`
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-extrabold text-white">설정 및 통계</h3>
+            <button id="modal-x-btn" class="text-slate-400 hover:text-white text-sm font-bold">✕</button>
+          </div>
+          <div class="bg-slate-800/80 rounded-xl p-3 text-xs text-slate-300 flex flex-col gap-1.5 mb-4">
+            <div class="flex justify-between"><span>총 몬스터 처치</span><b>${fmt(state.stats.kills)}</b></div>
+            <div class="flex justify-between"><span>최고 스테이지</span><b>${state.maxStage}</b></div>
+            <div class="flex justify-between"><span>총 환생 횟수</span><b>${state.stats.rebirths}회</b></div>
+          </div>
+          <div class="flex flex-col gap-2">
+            <button id="btn-manual-save" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold">지금 저장하기</button>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-export-save" class="py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold">세이브 복사</button>
+              <button id="btn-import-save" class="py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-bold">세이브 불러오기</button>
+            </div>
+            <textarea id="save-code-box" rows="2" placeholder="불러올 세이브 코드를 여기에 붙여넣으세요" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-[11px] text-slate-200 focus:outline-none focus:border-indigo-400"></textarea>
+            <button id="btn-hard-reset" class="w-full py-2.5 rounded-xl bg-rose-600/20 border border-rose-500/40 hover:bg-rose-600/30 text-rose-300 text-xs font-extrabold">데이터 초기화</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('modal-x-btn').addEventListener('click', closeModal);
+      document.getElementById('btn-manual-save').addEventListener('click', () => {
+        saveGame();
+        showToast('저장되었습니다!');
+        closeModal();
+      });
+      document.getElementById('btn-export-save').addEventListener('click', () => {
+        saveGame();
+        const code = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+        const box = document.getElementById('save-code-box');
+        box.value = code;
+        box.select();
+        try {
+          navigator.clipboard?.writeText(code);
+        } catch (e) {}
+        try { document.execCommand('copy'); } catch (e) {}
+        showToast('세이브 코드가 복사되었습니다!');
+      });
+      document.getElementById('btn-import-save').addEventListener('click', () => {
+        const code = document.getElementById('save-code-box').value.trim();
+        if (!code) { showToast('세이브 코드를 먼저 입력해 주세요.'); return; }
+        try {
+          const parsed = JSON.parse(decodeURIComponent(escape(atob(code))));
+          state = { ...DEFAULT_STATE(), ...parsed };
+          saveGame();
+          spawnMonster();
+          renderTopBar();
+          renderSkillBar();
+          renderTabContent();
+          closeModal();
+          showToast('세이브 데이터를 불러왔습니다!');
+        } catch (e) {
+          showToast('올바르지 않은 세이브 코드입니다.');
+        }
+      });
+      document.getElementById('btn-hard-reset').addEventListener('click', () => {
+        try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+        state = DEFAULT_STATE();
+        spawnMonster();
+        renderTopBar();
+        renderSkillBar();
+        renderTabContent();
+        closeModal();
+        showToast('게임이 초기화되었습니다.');
+      });
+    });
+
+    // ==========================================
+    // 8. INIT
+    // ==========================================
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = () => {
+      if (window.lucide) lucide.createIcons();
+      resizeCanvas();
+      loadGame();
+      spawnMonster();
+      renderTopBar();
+      renderSkillBar();
+      renderTabContent();
+      setInterval(saveGame, 5000);
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
